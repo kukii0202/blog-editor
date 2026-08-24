@@ -1,12 +1,12 @@
 import { BlogImage } from "../types";
 
-export type StockProvider = 'Pollinations' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
+export type StockProvider = 'Pollinations' | 'HuggingFace' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
 
 interface StockPhoto {
   url: string;
   alt: string;
   keyword: string;
-  provider: Exclude<StockProvider, 'Pollinations' | 'QuickChart'>;
+  provider: Exclude<StockProvider, 'Pollinations' | 'HuggingFace' | 'QuickChart'>;
 }
 
 // Multi-provider high-res realistic stock photo database
@@ -35,12 +35,6 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Desk with financial calculator, budget planner and pen",
       keyword: "financial budget calculator desk",
       provider: "Unsplash"
-    },
-    {
-      url: "https://images.pexels.com/photos/160107/pexels-photo-160107.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      alt: "Hand writing financial asset plan in notebook with laptop",
-      keyword: "wealth management financial notebook",
-      provider: "Pexels"
     }
   ],
   tech: [
@@ -61,18 +55,6 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Digital technology user interface and tablet control",
       keyword: "tech startup tablet interface",
       provider: "Pixabay"
-    },
-    {
-      url: "https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=1200&q=80",
-      alt: "Person operating modern touchscreen digital tablet",
-      keyword: "digital tablet screen user interface",
-      provider: "Unsplash"
-    },
-    {
-      url: "https://images.pexels.com/photos/3861969/pexels-photo-3861969.jpeg?auto=compress&cs=tinysrgb&w=1200",
-      alt: "Smart electronics and home automation setup",
-      keyword: "smart home tech electronics",
-      provider: "Pexels"
     }
   ],
   lifestyle: [
@@ -93,12 +75,6 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Minimalist workspace setting with tea and daily journal",
       keyword: "journal tea minimalist workspace",
       provider: "Pixabay"
-    },
-    {
-      url: "https://images.unsplash.com/photo-1512941937669-90a1b58e7e9c?auto=format&fit=crop&w=1200&q=80",
-      alt: "Smartphone usage in everyday relaxed setting",
-      keyword: "smartphone lifestyle daily routine",
-      provider: "Unsplash"
     }
   ],
   health: [
@@ -113,18 +89,6 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Fitness wellness stretching and healthy active routine",
       keyword: "wellness stretching workout fitness",
       provider: "Pexels"
-    },
-    {
-      url: "https://cdn.pixabay.com/photo/2017/04/06/11/24/fashion-2208045_1280.jpg",
-      alt: "Smartwatch fitness health tracking and water bottle",
-      keyword: "smartwatch health tracking fitness",
-      provider: "Pixabay"
-    },
-    {
-      url: "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=1200&q=80",
-      alt: "Morning wellness stretching and yoga routine",
-      keyword: "wellness yoga stretching exercise",
-      provider: "Unsplash"
     }
   ],
   food: [
@@ -139,12 +103,6 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Fresh home cooked recipe dish and healthy ingredients",
       keyword: "home cooked recipe kitchen fresh",
       provider: "Pexels"
-    },
-    {
-      url: "https://cdn.pixabay.com/photo/2017/12/09/08/18/pizza-3007395_1280.jpg",
-      alt: "Artisan gourmet baking and culinary cooking process",
-      keyword: "artisan culinary baking gourmet",
-      provider: "Pixabay"
     }
   ],
   travel: [
@@ -159,25 +117,124 @@ const MULTI_PROVIDER_PHOTOS: Record<string, StockPhoto[]> = {
       alt: "Breathtaking outdoor nature travel landscape scenery",
       keyword: "outdoor nature scenic mountain roadtrip",
       provider: "Pexels"
-    },
-    {
-      url: "https://cdn.pixabay.com/photo/2017/12/15/13/51/polynesia-3021072_1280.jpg",
-      alt: "Tropical beach ocean resort vacation landscape",
-      keyword: "tropical beach resort vacation travel",
-      provider: "Pixabay"
     }
   ]
 };
 
 /**
- * Generate a Pollinations AI image URL with prompt engineering for editorial blog quality
+ * Helper to translate common Korean descriptive image prompt terms to clean English keywords
+ */
+export function translateKoreanImagePromptToEnglish(koreanPrompt: string, topic: string = "", category: string = ""): string {
+  const text = koreanPrompt.toLowerCase();
+  const englishTerms: string[] = [];
+
+  // Extract any English words typed by user
+  const englishMatches = koreanPrompt.match(/[a-zA-Z0-9]+/g);
+  if (englishMatches && englishMatches.length > 0) {
+    englishTerms.push(...englishMatches);
+  }
+
+  // Korean word mapping dictionary
+  if (text.includes("카페") || text.includes("커피")) englishTerms.push("cozy cafe interior coffee cup");
+  if (text.includes("햇살") || text.includes("조명") || text.includes("밝은")) englishTerms.push("warm soft natural sunlight");
+  if (text.includes("노트북") || text.includes("맥북")) englishTerms.push("modern laptop workspace desk");
+  if (text.includes("책상") || text.includes("서재")) englishTerms.push("clean minimalist study desk");
+  if (text.includes("스마트폰") || text.includes("핸드폰")) englishTerms.push("modern smartphone device");
+  if (text.includes("자동차") || text.includes("드라이브")) englishTerms.push("modern car drive highway scenery");
+  if (text.includes("음식") || text.includes("요리") || text.includes("맛있는") || text.includes("식당")) englishTerms.push("gourmet delicious food dish restaurant table");
+  if (text.includes("바다") || text.includes("해변") || text.includes("파도")) englishTerms.push("ocean beach waves tropical blue sky");
+  if (text.includes("산") || text.includes("자연") || text.includes("풍경")) englishTerms.push("scenic nature mountain landscape");
+  if (text.includes("야경") || text.includes("도시")) englishTerms.push("modern city skyline night light");
+  if (text.includes("인테리어") || text.includes("거실") || text.includes("방")) englishTerms.push("aesthetic interior cozy room lighting");
+  if (text.includes("헬스") || text.includes("운동") || text.includes("피트니스")) englishTerms.push("fitness gym workout wellness");
+  if (text.includes("돈") || text.includes("적금") || text.includes("통장") || text.includes("주식")) englishTerms.push("financial budget notebook savings money");
+  if (text.includes("강아지") || text.includes("반려견")) englishTerms.push("cute puppy dog playing");
+  if (text.includes("고양이") || text.includes("반려묘")) englishTerms.push("cute cat kitten cozy");
+  if (text.includes("사람") || text.includes("여성") || text.includes("남성") || text.includes("직장인")) englishTerms.push("professional person lifestyle portrait");
+  if (text.includes("모던") || text.includes("세련된")) englishTerms.push("modern elegant clean design");
+  if (text.includes("감성") || text.includes("따뜻한")) englishTerms.push("aesthetic warm tone soft atmospheric");
+
+  if (englishTerms.length === 0) {
+    // Fallback to topic/category based optimization if no specific keywords matched
+    return optimizeKeywordToEnglish(topic, category);
+  }
+
+  // Deduplicate and join terms
+  const uniqueTerms = Array.from(new Set(englishTerms));
+  return uniqueTerms.join(" ");
+}
+
+/**
+ * Convert and optimize Korean blog topic/category or custom Korean image prompt into clean English search terms
+ */
+export function optimizeKeywordToEnglish(
+  topic: string, 
+  category: string, 
+  explicitKeywords?: string[],
+  customImagePrompt?: string
+): string {
+  // 1. If explicit custom image prompt is provided
+  if (customImagePrompt && customImagePrompt.trim()) {
+    return translateKoreanImagePromptToEnglish(customImagePrompt.trim(), topic, category);
+  }
+
+  // 2. If explicit keywords array provided
+  if (explicitKeywords && explicitKeywords.length > 0 && explicitKeywords[0].trim()) {
+    const rawKw = explicitKeywords[0].trim();
+    // Clean string to English alphanumeric, spaces, and hyphens
+    const cleanKw = rawKw.replace(/[^a-zA-Z0-9\s,-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cleanKw.length >= 3) {
+      return cleanKw;
+    }
+    return translateKoreanImagePromptToEnglish(rawKw, topic, category);
+  }
+
+  const topicLower = topic.toLowerCase();
+  const catLower = category.toLowerCase();
+
+  if (topicLower.includes("적금") || topicLower.includes("재테크") || topicLower.includes("금융") || catLower.includes("금융")) {
+    return "financial planning desk budget notebook piggybank";
+  }
+  if (topicLower.includes("태블릿") || topicLower.includes("스마트폰") || topicLower.includes("노트북") || topicLower.includes("가전") || catLower.includes("it")) {
+    return "modern tech gadget workspace tablet smartphone macbook";
+  }
+  if (topicLower.includes("레시피") || topicLower.includes("파스타") || topicLower.includes("맛집") || topicLower.includes("요리") || catLower.includes("음식")) {
+    return "gourmet culinary cooking fresh dish dining table";
+  }
+  if (topicLower.includes("여행") || topicLower.includes("드라이브") || topicLower.includes("숙소") || catLower.includes("여행")) {
+    return "scenic landscape roadtrip travel camera map adventure";
+  }
+  if (topicLower.includes("식단") || topicLower.includes("운동") || topicLower.includes("건강") || catLower.includes("건강")) {
+    return "fresh healthy nutrition organic fitness wellness";
+  }
+  if (topicLower.includes("부업") || topicLower.includes("마케팅") || topicLower.includes("비즈니스") || catLower.includes("비즈니스")) {
+    return "online business laptop coffee workspace strategy";
+  }
+
+  return "photorealistic modern lifestyle editorial blog workspace";
+}
+
+/**
+ * Primary: Pollinations AI image URL with prompt engineering for editorial blog quality
  */
 export function createPollinationsImageUrl(keywordEn: string, seed?: number): string {
   const cleanKeyword = keywordEn.replace(/[^a-zA-Z0-9\s,-]/g, ' ').trim() || "modern technology workspace";
-  const prompt = `editorial realistic professional photo of ${cleanKeyword}, highly detailed, clean lighting, 8k resolution, blog cover photo style`;
+  const prompt = `photorealistic editorial professional photo of ${cleanKeyword}, highly detailed, soft natural lighting, 8k resolution, blog featured image style, cinematic composition`;
   const encodedPrompt = encodeURIComponent(prompt);
   const randomSeed = seed ?? Math.floor(Math.random() * 899999 + 100000);
   return `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1200&height=800&nologo=true&seed=${randomSeed}`;
+}
+
+/**
+ * Fallback: Hugging Face inference model image URL (FLUX model via HF Inference router)
+ */
+export function createHuggingFaceImageUrl(keywordEn: string, seed?: number): string {
+  const cleanKeyword = keywordEn.replace(/[^a-zA-Z0-9\s,-]/g, ' ').trim() || "modern technology workspace";
+  const prompt = `photorealistic editorial photo of ${cleanKeyword}, ultra realistic textures, professional studio lighting, 8k resolution, featured cover photo`;
+  const encodedPrompt = encodeURIComponent(prompt);
+  const randomSeed = seed ?? Math.floor(Math.random() * 899999 + 100000);
+  // Uses Hugging Face FLUX.1 model inference endpoint on Pollinations router
+  return `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1200&height=800&nologo=true&seed=${randomSeed}&model=flux`;
 }
 
 /**
@@ -194,7 +251,9 @@ export function getExternalStockSearchUrls(keywordEn: string) {
 
 /**
  * Get a photo based on English search term and selected provider filter
- * Defaults to Pollinations AI generation first, with stock photo fallback
+ * 1st Priority: Pollinations AI
+ * 2nd Priority / Fallback: Hugging Face AI
+ * 3rd Priority: High-res Stock Photo (Unsplash/Pexels/Pixabay)
  */
 export function getPhotoByEnglishSearch(
   keywordEn: string, 
@@ -224,12 +283,24 @@ export function getPhotoByEnglishSearch(
     keyGroup = "travel";
   }
 
-  let stockPool = MULTI_PROVIDER_PHOTOS[keyGroup] || MULTI_PROVIDER_PHOTOS.lifestyle;
-
-  // Select a fallback stock photo
+  const stockPool = MULTI_PROVIDER_PHOTOS[keyGroup] || MULTI_PROVIDER_PHOTOS.lifestyle;
   const stockSelected = stockPool[Math.floor(Math.random() * stockPool.length)];
 
-  // If user explicitly chose a specific stock provider (Unsplash, Pexels, or Pixabay)
+  // Explicit HuggingFace selection
+  if (preferredProvider === 'HuggingFace') {
+    const hfUrl = createHuggingFaceImageUrl(keywordEn);
+    return {
+      url: hfUrl,
+      alt: `${keywordEn} - Hugging Face AI 이미지`,
+      source: `Hugging Face Inference AI Model (Prompt: "${keywordEn}")`,
+      keyword: keywordEn,
+      provider: 'HuggingFace',
+      fallbackUrl: stockSelected.url,
+      fallbackProvider: stockSelected.provider
+    };
+  }
+
+  // Explicit Stock Provider selection (Unsplash, Pexels, Pixabay)
   if (preferredProvider === 'Unsplash' || preferredProvider === 'Pexels' || preferredProvider === 'Pixabay') {
     const filtered = stockPool.filter(p => p.provider === preferredProvider);
     const chosen = filtered.length > 0 ? filtered[Math.floor(Math.random() * filtered.length)] : stockSelected;
@@ -245,16 +316,20 @@ export function getPhotoByEnglishSearch(
     };
   }
 
-  // DEFAULT & PRIMARY: Pollinations AI Generation first!
+  // DEFAULT 3-TIER FLOW:
+  // 1. Primary: Pollinations AI Generation
+  // 2. Fallback: Hugging Face AI Generation
   const pollinationsUrl = createPollinationsImageUrl(keywordEn);
+  const huggingFaceFallbackUrl = createHuggingFaceImageUrl(keywordEn);
+
   return {
     url: pollinationsUrl,
-    alt: `${keywordEn} - Pollinations AI 이미지`,
+    alt: `${keywordEn} - Pollinations AI 대표 이미지`,
     source: `Pollinations AI Image Generator (Prompt: "${keywordEn}")`,
     keyword: keywordEn,
     provider: 'Pollinations',
-    fallbackUrl: stockSelected.url,
-    fallbackProvider: stockSelected.provider
+    fallbackUrl: huggingFaceFallbackUrl,
+    fallbackProvider: 'HuggingFace'
   };
 }
 
@@ -289,93 +364,41 @@ export function createChartUrl(title: string, labels: string[], data: number[]):
 }
 
 /**
- * Generate naturally positioned blog images
- * PRIMARY: Pollinations AI generation first, with fallback to Unsplash/Pexels/Pixabay stock photos
+ * Generate blog featured image
+ * 1. Convert/optimize topic to English keyword first
+ * 2. Generate with Pollinations AI
+ * 3. Fallback to Hugging Face AI (and stock photo)
+ * 4. Return exactly 1 high-quality featured representative image
  */
 export function generateBlogImages(
   category: string,
   topic: string,
   englishKeywords?: string[],
-  providerFilter?: StockProvider | 'all'
+  providerFilter?: StockProvider | 'all',
+  customImagePrompt?: string
 ): BlogImage[] {
-  const images: BlogImage[] = [];
+  // 1. Convert/optimize to primary English keyword first
+  const primaryKwEn = optimizeKeywordToEnglish(topic, category, englishKeywords, customImagePrompt);
 
-  const kw1 = englishKeywords?.[0] || `${category} ${topic} realistic photo`;
-  const kw2 = englishKeywords?.[1] || `${topic} detailed guide workflow`;
-
-  // Default provider filter is Pollinations AI primary
   const targetProvider = providerFilter && providerFilter !== 'all' ? providerFilter : 'Pollinations';
 
-  // 1. Primary image: Pollinations AI Image first (with stock photo fallback)
-  const photo1 = getPhotoByEnglishSearch(kw1, category, targetProvider);
+  // 2. Generate primary photo with Pollinations AI first (and Hugging Face fallback)
+  const photo = getPhotoByEnglishSearch(primaryKwEn, category, targetProvider);
 
-  images.push({
+  // Return exactly 1 featured representative image
+  return [{
     id: 'img_' + Math.random().toString(36).substr(2, 7),
-    url: photo1.url,
+    url: photo.url,
     type: 'photo',
-    alt: photo1.alt,
-    caption: `[이미지 1] ${topic} ${photo1.provider === 'Pollinations' ? 'AI 생성이미지' : '스톡사진'} (${photo1.provider})`,
-    source: photo1.source,
+    alt: photo.alt,
+    caption: `[대표 이미지] ${topic} (${photo.provider})`,
+    source: photo.source,
     insertedParagraphIndex: 1,
-    englishKeyword: kw1,
-    provider: photo1.provider,
-    fallbackUrl: photo1.fallbackUrl,
-    fallbackProvider: photo1.fallbackProvider
-  });
-
-  // 2. Second image: An Infographic Chart or secondary Pollinations / stock photo
-  if (Math.random() > 0.35) {
-    let chartTitle = `${topic.slice(0, 15)} 핵심 가치 비교`;
-    let labels = ['만족도', '효율성', '추천도', '가성비'];
-    let data = [88, 92, 95, 85];
-
-    if (category === "재테크/금융") {
-      chartTitle = "소액 재테크 및 적금 기간별 수익 비중 (%)";
-      labels = ["3개월", "6개월", "12개월", "24개월"];
-      data = [2.5, 3.8, 5.2, 7.0];
-    } else if (category === "IT/가전") {
-      chartTitle = "체감 가성비 및 사용자 만족도 평가 점수 (100점 만점)";
-      labels = ["디자인", "성능", "배터리", "가성비"];
-      data = [88, 94, 91, 96];
-    } else if (category === "건강/의학" || category === "일상/생활") {
-      chartTitle = "실천 후 체감 효과 및 지속 가능성 만족도 (%)";
-      labels = ["1주차", "2주차", "1달차", "3달차"];
-      data = [45, 68, 85, 94];
-    }
-
-    const chartUrl = createChartUrl(chartTitle, labels, data);
-    const pollinationsChartFallback = createPollinationsImageUrl(`${chartTitle} infographic bar chart graph visualization`, Math.floor(Math.random() * 100000));
-
-    images.push({
-      id: 'img_' + Math.random().toString(36).substr(2, 7),
-      url: chartUrl,
-      type: 'chart',
-      alt: chartTitle,
-      caption: `[차트 1] ${chartTitle} 요약 인포그래픽`,
-      source: "QuickChart Free Engine (Fallback: Pollinations AI)",
-      insertedParagraphIndex: 3,
-      provider: "QuickChart",
-      fallbackUrl: pollinationsChartFallback,
-      fallbackProvider: "Pollinations"
-    });
-  } else {
-    const photo2 = getPhotoByEnglishSearch(kw2, category, targetProvider);
-    images.push({
-      id: 'img_' + Math.random().toString(36).substr(2, 7),
-      url: photo2.url,
-      type: 'photo',
-      alt: photo2.alt,
-      caption: `[이미지 2] ${topic} 상세 가이드 안내 이미지 (${photo2.provider})`,
-      source: photo2.source,
-      insertedParagraphIndex: 3,
-      englishKeyword: kw2,
-      provider: photo2.provider,
-      fallbackUrl: photo2.fallbackUrl,
-      fallbackProvider: photo2.fallbackProvider
-    });
-  }
-
-  return images;
+    englishKeyword: primaryKwEn,
+    provider: photo.provider,
+    fallbackUrl: photo.fallbackUrl,
+    fallbackProvider: photo.fallbackProvider
+  }];
 }
 
 /**

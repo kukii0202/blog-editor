@@ -3,6 +3,7 @@ import { GeneratedPost, VerificationReport, BlogImage } from "../types";
 import { generateBlogImages, downloadImageFile, getPhotoByEnglishSearch, getExternalStockSearchUrls, StockProvider } from "../lib/imageUtils";
 import { safeFetchJson } from "../lib/safeFetch";
 import { generateFallbackVerificationReport } from "../lib/fallbackGenerator";
+import { ScheduleModal, getPlatformDisplayLabel, formatPlatformsDisplay } from "./ScheduleModal";
 import { 
   Smartphone, 
   FileText, 
@@ -26,7 +27,10 @@ import {
   Search,
   Globe,
   ExternalLink,
-  Filter
+  Filter,
+  Calendar,
+  Clock,
+  Send
 } from "lucide-react";
 
 interface BlogPreviewProps {
@@ -42,6 +46,7 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
   const [verifying, setVerifying] = useState(false);
   const [editedTitle, setEditedTitle] = useState(post.title);
   const [editedContent, setEditedContent] = useState(post.content);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
 
   // Initialize or get images
   const [images, setImages] = useState<BlogImage[]>(() => {
@@ -315,6 +320,28 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
             {copied ? <Check className="w-3.5 h-3.5 text-indigo-600" /> : <Copy className="w-3.5 h-3.5" />}
             {copied ? "복사 완료!" : "전체 복사"}
           </button>
+
+          {/* Schedule Publishing Button */}
+          <button
+            onClick={() => setShowScheduleModal(true)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all border shadow-xs ${
+              post.scheduledAt && post.scheduleStatus === 'pending'
+                ? "bg-purple-50 text-purple-900 border-purple-300 hover:bg-purple-100 ring-1 ring-purple-400/40"
+                : post.scheduledAt && post.scheduleStatus === 'published'
+                ? "bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100"
+                : "bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white border-transparent"
+            }`}
+            title="지정한 시간에 블로그/SNS로 자동 발행 예약"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            {post.scheduledAt ? (
+              <span>
+                {new Date(post.scheduledAt).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} {new Date(post.scheduledAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false })} 예약 ({formatPlatformsDisplay(post.targetPlatforms || post.targetBlogType)})
+              </span>
+            ) : (
+              <span>예약 발행</span>
+            )}
+          </button>
           
           <button
             onClick={handleVerify}
@@ -549,10 +576,10 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                   <div>
                     <h4 className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-purple-600" />
-                      폴리네이션 AI 생성 우선 적용 ({images.length}개)
+                      영문 키워드 기반 AI 대표 이미지 시스템 ({images.length}개)
                     </h4>
-                    <p className="text-[11px] text-purple-700 mt-0.5">
-                      폴리네이션 AI(Pollinations)에서 맞춤형 고화질 이미지를 1차적으로 생성하며, 접속 차단 시 Unsplash / Pexels / Pixabay 무료 스톡으로 자동 안전 전환됩니다.
+                    <p className="text-[11px] text-purple-700 mt-0.5 leading-relaxed">
+                      주제를 고품질 영문 키워드로 자동 변환한 후 <b>Pollinations AI</b>에서 대표 이미지를 1차 생성합니다. 생성 실패/품질 저하 시 <b>Hugging Face 모델</b>로 자동 재시도되며, 필요시 스톡 이미지 엔진으로 직접 교체할 수도 있습니다.
                     </p>
                   </div>
                   <div className="flex gap-2 shrink-0">
@@ -561,7 +588,7 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                       className="px-3 py-1.5 bg-white text-purple-800 border border-purple-200 rounded-lg text-xs font-bold hover:bg-purple-100 transition-all flex items-center gap-1 shadow-2xs"
                     >
                       <RefreshCcw className="w-3 h-3" />
-                      AI 이미지 / 차트 전체 재생성
+                      AI 대표 이미지 재생성
                     </button>
                   </div>
                 </div>
@@ -572,7 +599,7 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                     <Filter className="w-3 h-3" />
                     선호 엔진 / 사이트:
                   </span>
-                  {(['Pollinations', 'all', 'Unsplash', 'Pexels', 'Pixabay'] as const).map((prov) => (
+                  {(['Pollinations', 'HuggingFace', 'all', 'Unsplash', 'Pexels', 'Pixabay'] as const).map((prov) => (
                     <button
                       key={prov}
                       type="button"
@@ -583,7 +610,13 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                           : "bg-white text-slate-600 border border-purple-200 hover:bg-purple-100/60"
                       }`}
                     >
-                      {prov === 'Pollinations' ? '✨ 폴리네이션 AI (우선)' : prov === 'all' ? '전체 엔진' : prov}
+                      {prov === 'Pollinations' 
+                        ? '✨ 폴리네이션 AI (1차)' 
+                        : prov === 'HuggingFace' 
+                        ? '🤗 허깅페이스 (2차)' 
+                        : prov === 'all' 
+                        ? '전체 엔진' 
+                        : prov}
                     </button>
                   ))}
                 </div>
@@ -670,6 +703,8 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                           img.provider === 'Pollinations'
                             ? 'bg-purple-100 text-purple-900 border border-purple-200 font-black'
+                            : img.provider === 'HuggingFace'
+                            ? 'bg-amber-100 text-amber-900 border border-amber-200 font-black'
                             : img.provider === 'Pexels' 
                             ? 'bg-teal-100 text-teal-800' 
                             : img.provider === 'Pixabay'
@@ -725,7 +760,7 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                         {img.type === 'photo' && (
                           <div className="pt-2 border-t border-slate-100 flex items-center gap-1 text-[10px]">
                             <span className="font-semibold text-slate-500">엔진/사이트 변경:</span>
-                            {(['Pollinations', 'Pexels', 'Unsplash', 'Pixabay'] as const).map(p => (
+                            {(['Pollinations', 'HuggingFace', 'Pexels', 'Unsplash', 'Pixabay'] as const).map(p => (
                               <button
                                 key={p}
                                 onClick={() => handleReplaceSingleImageProvider(img.id, p)}
@@ -735,7 +770,7 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
                                     : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
                                 }`}
                               >
-                                {p === 'Pollinations' ? '✨폴리네이션' : p}
+                                {p === 'Pollinations' ? '✨폴리네이션' : p === 'HuggingFace' ? '🤗허깅페이스' : p}
                               </button>
                             ))}
                           </div>
@@ -969,6 +1004,59 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
               </button>
             </div>
 
+            {/* Publishing & Schedule Management Card */}
+            <div className="bg-gradient-to-br from-purple-50/80 via-indigo-50/40 to-slate-50 border border-purple-200/80 rounded-xl p-4 shadow-2xs">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-1.5 text-purple-950 text-xs font-bold">
+                  <Calendar className="w-3.5 h-3.5 text-purple-600" />
+                  <span>스마트 예약 발행 센터</span>
+                </div>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  post.scheduledAt && post.scheduleStatus === 'pending'
+                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                    : post.scheduledAt && post.scheduleStatus === 'published'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-white text-purple-700 border border-purple-200'
+                }`}>
+                  {post.scheduledAt && post.scheduleStatus === 'pending'
+                    ? '⏳ 예약 대기'
+                    : post.scheduledAt && post.scheduleStatus === 'published'
+                    ? '✓ 발행 완료'
+                    : '미예약 상태'}
+                </span>
+              </div>
+
+              {post.scheduledAt ? (
+                <div className="space-y-2 text-xs">
+                  <div className="bg-white p-2.5 rounded-lg border border-purple-100 text-purple-900 text-[11px] leading-relaxed">
+                    <p><strong>발행 플랫폼:</strong> {formatPlatformsDisplay(post.targetPlatforms || post.targetBlogType || post.platform)}</p>
+                    <p><strong>예약 일시:</strong> {new Date(post.scheduledAt).toLocaleString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>
+                    <p className="text-slate-400 text-[10px] mt-0.5 font-mono">Job ID: {post.schedulerJobId || 'local_job'}</p>
+                  </div>
+                  <button
+                    onClick={() => setShowScheduleModal(true)}
+                    className="w-full py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-lg transition-all shadow-2xs flex items-center justify-center gap-1.5"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    예약 일시 및 플랫폼 변경
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-purple-800/80 leading-relaxed">
+                    원하는 날짜와 시간을 설정해 두면 해당 시점에 네이버, 티스토리, Threads 등으로 자동 발행할 수 있습니다.
+                  </p>
+                  <button
+                    onClick={() => setShowScheduleModal(true)}
+                    className="w-full py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs rounded-lg transition-all shadow-2xs flex items-center justify-center gap-1.5"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    새 예약 발행 설정하기
+                  </button>
+                </div>
+              )}
+            </div>
+
             <div>
               <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">글쓰기 리포트</h3>
               
@@ -1086,6 +1174,16 @@ export default function BlogPreview({ post, onUpdatePost, onDeletePost }: BlogPr
           </div>
         </div>
       )}
+
+      {/* Schedule Publishing Modal */}
+      <ScheduleModal
+        post={post}
+        isOpen={showScheduleModal}
+        onClose={() => setShowScheduleModal(false)}
+        onUpdatePost={(updatedPost) => {
+          onUpdatePost(updatedPost);
+        }}
+      />
 
     </div>
   );

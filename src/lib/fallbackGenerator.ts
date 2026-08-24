@@ -1,4 +1,5 @@
 import { VerificationReport } from "../types";
+import { optimizeKeywordToEnglish } from "./imageUtils";
 
 export interface GeneratedBlogResponse {
   title: string;
@@ -15,7 +16,8 @@ export function generateFallbackBlogPost(
   _platform: string,
   _tone: string,
   keywordsStr: string,
-  additionalInfo: string
+  additionalInfo: string,
+  customImagePrompt?: string
 ): GeneratedBlogResponse {
   const userKeywords = keywordsStr
     ? keywordsStr.split(",").map((k) => k.trim()).filter(Boolean)
@@ -68,9 +70,11 @@ ${additionalInfo ? `특히 "${additionalInfo}" 관련 정보나 명확한 분석
 
   const metaDescription = `${topic}에 대한 핵심 꿀팁과 실전 가이드! ${keywordsUsed.join(", ")} 정보까지 BLODOCK과 함께 확인해 보세요.`;
 
+  const primaryImageKw = optimizeKeywordToEnglish(topic, category, userKeywords, customImagePrompt);
+
   const imageSearchKeywordsEn = [
-    `${category} realistic photo`,
-    `${topic} lifestyle guide`
+    primaryImageKw,
+    `${topic} editorial photo`
   ];
 
   return {

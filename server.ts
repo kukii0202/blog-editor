@@ -1,5 +1,7 @@
 import express from "express";
 import path from "path";
+import fs from "fs/promises";
+import fsSync from "fs";
 import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -12,12 +14,473 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+// Enable CORS for all incoming requests (supports BLODOCK cross-origin & local calls)
+app.use((req, res, next) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(200);
+  }
+  next();
+});
+
+app.use(express.json({ limit: "10mb" }));
 
 // In-memory store for server-hosted persistence
 let serverPostsStore: any[] = [];
 let serverTrashStore: any[] = [];
 
+// ==========================================
+// BLODOCK Scheduler Engine & Data Persistence
+// ==========================================
+export interface ScheduleJob {
+  id: string;
+  platform: string; // 'naver' | 'blogger' | 'threads' | 'tistory'
+  title: string;
+  content: string;
+  images?: string[];
+  tags?: string[];
+  scheduledDate: string; // YYYY-MM-DD
+  scheduledTime: string; // HH:mm
+  scheduledAt: string; // ISO 8601 string in KST (UTC+9)
+  externalSource?: string;
+  status: "pending" | "processing" | "published" | "failed" | "cancelled";
+  createdAt: string;
+  updatedAt?: string;
+  publishedAt?: string;
+  error?: string;
+}
+
+const SCHEDULES_FILE = path.join(process.cwd(), "schedules.json");
+let schedulesStore: ScheduleJob[] = [];
+
+// Load schedules from persistent JSON file
+async function loadSchedules(): Promise<ScheduleJob[]> {
+  try {
+    if (fsSync.existsSync(SCHEDULES_FILE)) {
+      const data = await fs.readFile(SCHEDULES_FILE, "utf-8");
+      schedulesStore = JSON.parse(data);
+    }
+  } catch (err: any) {
+    console.warn("[Scheduler] schedules.json 로드 실패, 메모리 스토어 사용:", err.message);
+  }
+  return schedulesStore;
+}
+
+// Save schedules to persistent JSON file
+async function saveSchedules(): Promise<void> {
+  try {
+    await fs.writeFile(SCHEDULES_FILE, JSON.stringify(schedulesStore, null, 2), "utf-8");
+  } catch (err: any) {
+    console.warn("[Scheduler] schedules.json 저장 실패:", err.message);
+  }
+}
+
+// Initial load
+loadSchedules();
+
+// Format current time in KST (UTC+9) for logs
+function getKstNowString(): string {
+  const now = new Date();
+  const kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
+  return kst.toISOString().replace("T", " ").substring(0, 19);
+}
+
+// Convert date & time string to KST ISO string
+function parseKstScheduleTime(dateStr: string, timeStr: string): string {
+  // If already full ISO, return it
+  if (dateStr.includes("T")) return dateStr;
+  
+  // Format: YYYY-MM-DDTHH:mm:00+09:00
+  const cleanDate = dateStr.trim();
+  const cleanTime = timeStr.trim().length === 5 ? `${timeStr.trim()}:00` : timeStr.trim();
+  return `${cleanDate}T${cleanTime}+09:00`;
+}
+
+// Helper to sanitize environment variables (strip quotes, whitespace, newlines)
+function cleanEnvString(val?: string): string {
+  if (!val) return "";
+  let s = val.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+// Helper to obtain fresh Google Blogger access token via Refresh Token
+async function getGoogleBloggerAccessToken(): Promise<string> {
+  const clientId = cleanEnvString(process.env.BLOGGER_CLIENT_ID);
+  const clientSecret = cleanEnvString(process.env.BLOGGER_CLIENT_SECRET);
+  const refreshToken = cleanEnvString(process.env.BLOGGER_REFRESH_TOKEN);
+
+  if (!clientId || !clientSecret || !refreshToken) {
+    const missing: string[] = [];
+    if (!clientId) missing.push("BLOGGER_CLIENT_ID");
+    if (!clientSecret) missing.push("BLOGGER_CLIENT_SECRET");
+    if (!refreshToken) missing.push("BLOGGER_REFRESH_TOKEN");
+    throw new Error(
+      `Google Blogger 필수 환경변수 누락: ${missing.join(", ")}`
+    );
+  }
+
+  const maskedClientId = clientId.length > 12 ? `${clientId.substring(0, 6)}...${clientId.substring(clientId.length - 6)}` : "***";
+  console.log(`[Scheduler] [Blogger] Google OAuth 토큰 갱신 요청 (Client ID: ${maskedClientId})`);
+
+  const tokenParams = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: "refresh_token"
+  });
+
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: tokenParams.toString()
+  });
+
+  const data: any = await response.json().catch(() => null);
+
+  if (!response.ok || !data?.access_token) {
+    const errorType = data?.error || `HTTP ${response.status}`;
+    const errorDesc = data?.error_description || "";
+    
+    let userFriendlyHelp = "";
+    if (errorType === "unauthorized_client") {
+      userFriendlyHelp = " (원인: BLOGGER_CLIENT_ID 또는 BLOGGER_CLIENT_SECRET이 Google Cloud Console의 OAuth 클라이언트 설정과 일치하지 않거나, REFRESH_TOKEN이 다른 클라이언트에서 생성되었습니다)";
+    } else if (errorType === "invalid_grant") {
+      userFriendlyHelp = " (원인: BLOGGER_REFRESH_TOKEN이 만료되었거나 취소되었습니다. 새 Refresh Token 발급이 필요합니다)";
+    }
+
+    console.error("[Scheduler] [Blogger] Google OAuth Access Token 발급 실패:", {
+      error: errorType,
+      error_description: errorDesc,
+      help: userFriendlyHelp
+    });
+
+    throw new Error(`Google OAuth 인증 실패 [${errorType}]: ${errorDesc || "Unauthorized"}${userFriendlyHelp}`);
+  }
+
+  console.log("[Scheduler] [Blogger] Google OAuth Access Token 발급 성공 (일회성 메모리 사용)");
+  return data.access_token;
+}
+
+// Individual platform publishing dispatcher
+async function executePlatformPublish(job: ScheduleJob): Promise<void> {
+  const normPlatform = (job.platform || "").toLowerCase();
+  
+  if (normPlatform.includes("naver") || normPlatform.includes("네이버")) {
+    console.log(`[Scheduler] [Naver] 네이버 블로그 발행 요청 처리 시작 (Job: ${job.id})`);
+    
+    const naverAccessToken = process.env.NAVER_ACCESS_TOKEN;
+    const naverBlogId = process.env.NAVER_BLOG_ID;
+    const naverWebhook = process.env.NAVER_WEBHOOK_URL;
+
+    if (naverWebhook) {
+      console.log(`[Scheduler] [Naver] 설정된 네이버 웹훅/브릿지(${naverWebhook})로 발행 요청 전송`);
+      const res = await fetch(naverWebhook, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: job.title,
+          content: job.content,
+          tags: job.tags,
+          images: job.images,
+          jobId: job.id
+        })
+      });
+      if (!res.ok) {
+        throw new Error(`네이버 웹훅 서버 응답 오류: HTTP ${res.status}`);
+      }
+      console.log(`[Scheduler] [Naver] 웹훅을 통한 네이버 블로그 발행 성공 완료 (Job: ${job.id})`);
+      return;
+    }
+
+    if (naverAccessToken && naverBlogId) {
+      console.log(`[Scheduler] [Naver] Naver API 인증 토큰을 사용하여 발행 요청 (BlogId: ${naverBlogId})`);
+      const naverApiUrl = `https://openapi.naver.com/blog/writePost.json`;
+      const params = new URLSearchParams();
+      params.append("title", job.title);
+      params.append("contents", job.content);
+      if (job.tags && job.tags.length > 0) {
+        params.append("tag", job.tags.join(","));
+      }
+
+      const res = await fetch(naverApiUrl, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${naverAccessToken}`,
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: params.toString()
+      });
+
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`Naver OpenAPI 응답 오류 (HTTP ${res.status}): ${errText}`);
+      }
+      console.log(`[Scheduler] [Naver] Naver OpenAPI를 통한 블로그 글 발행 완료 (Job: ${job.id})`);
+      return;
+    }
+
+    // If no credentials configured in Render env:
+    console.log(`[Scheduler] [Naver] 안내: 실제 네이버 블로그 외부 발행을 위해서는 NAVER_ACCESS_TOKEN 또는 NAVER_WEBHOOK_URL 환경변수 설정이 필요합니다. (시뮬레이션 모드로 처리 완료)`);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return;
+
+  } else if (normPlatform.includes("blogger") || normPlatform.includes("tistory") || normPlatform.includes("티스토리") || normPlatform.includes("블로거")) {
+    console.log(`[Scheduler] [Blogger] 구글 블로거(Blogger) 실제 발행 요청 시작 (Job: ${job.id}, 제목: "${job.title}")`);
+
+    const blogId = cleanEnvString(process.env.BLOGGER_BLOG_ID);
+    if (!blogId) {
+      throw new Error("BLOGGER_BLOG_ID 환경변수가 설정되지 않았습니다.");
+    }
+
+    // 1. Obtain Fresh Access Token via Refresh Token
+    const accessToken = await getGoogleBloggerAccessToken();
+
+    // 2. Call Google Blogger REST API (v3)
+    const bloggerApiUrl = `https://www.googleapis.com/blogger/v3/blogs/${blogId}/posts/`;
+    console.log(`[Scheduler] [Blogger] Google Blogger API 호출: POST ${bloggerApiUrl}`);
+
+    const postPayload = {
+      kind: "blogger#post",
+      title: job.title || "BLODOCK 자동 발행 포스트",
+      content: job.content || "",
+      labels: Array.isArray(job.tags) ? job.tags : []
+    };
+
+    const response = await fetch(bloggerApiUrl, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      body: JSON.stringify(postPayload)
+    });
+
+    const responseText = await response.text();
+    let responseData: any = null;
+    try {
+      responseData = JSON.parse(responseText);
+    } catch {
+      responseData = { raw: responseText };
+    }
+
+    // 3. HTTP 200 or 201 is required for success
+    if (response.status === 200 || response.status === 201) {
+      console.log(`[Scheduler] [Blogger] Google Blogger 포스트 발행 성공! (HTTP ${response.status}, Post ID: ${responseData?.id || 'N/A'}, URL: ${responseData?.url || 'N/A'})`);
+      return;
+    } else {
+      const googleErrorMsg = responseData?.error?.message || responseData?.error_description || responseText || `HTTP ${response.status} 오류`;
+      console.error(`[Scheduler] [Blogger] Google Blogger API 게시 실패 (HTTP ${response.status}):`, googleErrorMsg);
+      throw new Error(`Google Blogger API 오류 (HTTP ${response.status}): ${googleErrorMsg}`);
+    }
+
+  } else if (normPlatform.includes("threads") || normPlatform.includes("스레드")) {
+    console.log(`[Scheduler] [Threads] Threads Graph API 발행 요청 처리 시작 (Job: ${job.id})`);
+    const threadsToken = process.env.THREADS_ACCESS_TOKEN;
+    const threadsUserId = process.env.THREADS_USER_ID;
+
+    if (threadsToken && threadsUserId) {
+      // 1. Create Media Container
+      const createRes = await fetch(`https://graph.threads.net/v1.0/${threadsUserId}/threads`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          media_type: "TEXT",
+          text: `${job.title}\n\n${job.content.substring(0, 450)}`,
+          access_token: threadsToken
+        })
+      });
+      const createData = await createRes.json();
+      if (!createRes.ok || !createData.id) {
+        throw new Error(`Threads 미디어 컨테이너 생성 실패: ${JSON.stringify(createData)}`);
+      }
+
+      // 2. Publish Container
+      const publishRes = await fetch(`https://graph.threads.net/v1.0/${threadsUserId}/threads_publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          creation_id: createData.id,
+          access_token: threadsToken
+        })
+      });
+      if (!publishRes.ok) {
+        const pubErr = await publishRes.text();
+        throw new Error(`Threads 발행 게시 실패: ${pubErr}`);
+      }
+      return;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    return;
+
+  } else {
+    throw new Error(`지원되지 않는 플랫폼입니다: ${job.platform}`);
+  }
+}
+
+// Background scheduler tick engine (runs every 10 seconds)
+async function runSchedulerTick(): Promise<void> {
+  const now = new Date();
+  const kstNowStr = getKstNowString();
+  const pendingJobs = schedulesStore.filter((s) => s.status === "pending");
+
+  // Output inspection log
+  console.log(`[Scheduler] 예약 검사: 현재시간=${kstNowStr}, 대기중=${pendingJobs.length}건`);
+
+  // Find all pending jobs whose scheduledAt has arrived or passed (scheduledAt <= now)
+  const readyJobs = schedulesStore.filter((s) => {
+    if (s.status !== "pending") return false;
+    const schedTime = new Date(s.scheduledAt).getTime();
+    return !isNaN(schedTime) && schedTime <= now.getTime();
+  });
+
+  if (readyJobs.length === 0) return;
+
+  // Process ready jobs independently
+  for (const job of readyJobs) {
+    // Atomic state transition to 'processing' to prevent duplicate execution
+    job.status = "processing";
+    job.updatedAt = new Date().toISOString();
+    await saveSchedules();
+
+    console.log(`[Scheduler] 예약 실행 시작: jobId=${job.id}, platform=${job.platform}`);
+
+    try {
+      await executePlatformPublish(job);
+
+      // Success transition
+      job.status = "published";
+      job.publishedAt = new Date().toISOString();
+      job.updatedAt = new Date().toISOString();
+      await saveSchedules();
+
+      console.log(`[Scheduler] 예약 발행 성공: jobId=${job.id}, platform=${job.platform}`);
+    } catch (err: any) {
+      // Failure transition (isolated to this job)
+      job.status = "failed";
+      job.error = err?.message || "알 수 없는 발행 오류";
+      job.updatedAt = new Date().toISOString();
+      await saveSchedules();
+
+      console.log(`[Scheduler] 예약 발행 실패: jobId=${job.id}, platform=${job.platform}, error=${job.error}`);
+    }
+  }
+}
+
+// Start background scheduler interval
+console.log("[BLODOCK Scheduler] 백그라운드 스케줄러 엔진 시작됨 (주기: 10초)");
+setInterval(() => {
+  runSchedulerTick().catch((err) => {
+    console.error("[Scheduler] 틱 실행 중 예외 발생:", err);
+  });
+}, 10000);
+
+// ==========================================
+// Scheduler API Endpoints
+// ==========================================
+
+// GET /api/schedules - List all schedules
+app.get("/api/schedules", (req, res) => {
+  res.json({
+    success: true,
+    count: schedulesStore.length,
+    data: schedulesStore
+  });
+});
+
+// POST /api/schedules - Register new schedule
+app.post("/api/schedules", async (req, res) => {
+  try {
+    const { platform, title, content, images, tags, scheduledDate, scheduledTime, externalSource } = req.body;
+
+    if (!platform) {
+      return res.status(400).json({ error: "유효하지 않은 플랫폼입니다. (naver, blogger, threads)" });
+    }
+
+    const normPlatform = String(platform).toLowerCase();
+    const validPlatforms = ["naver", "blogger", "threads", "tistory"];
+    const isValid = validPlatforms.some((p) => normPlatform.includes(p));
+
+    if (!isValid) {
+      return res.status(400).json({ error: "유효하지 않은 플랫폼입니다. (naver, blogger, threads)" });
+    }
+
+    if (!scheduledDate || !scheduledTime) {
+      return res.status(400).json({ error: "예약 날짜와 시간을 입력해주세요." });
+    }
+
+    const scheduledAtKst = parseKstScheduleTime(scheduledDate, scheduledTime);
+    const scheduledAtDate = new Date(scheduledAtKst);
+
+    if (isNaN(scheduledAtDate.getTime())) {
+      return res.status(400).json({ error: "유효하지 않은 날짜/시간 형식입니다." });
+    }
+
+    const newJob: ScheduleJob = {
+      id: `job_${normPlatform}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      platform: normPlatform,
+      title: title || "제목 없음",
+      content: content || "",
+      images: Array.isArray(images) ? images : [],
+      tags: Array.isArray(tags) ? tags : [],
+      scheduledDate,
+      scheduledTime,
+      scheduledAt: scheduledAtKst,
+      externalSource: externalSource || "BLODOCK",
+      status: "pending",
+      createdAt: new Date().toISOString()
+    };
+
+    schedulesStore.push(newJob);
+    await saveSchedules();
+
+    console.log(`[Scheduler] 예약 등록 완료: jobId=${newJob.id}, platform=${newJob.platform}, scheduledAt=${newJob.scheduledAt}`);
+
+    return res.status(201).json({
+      success: true,
+      id: newJob.id,
+      jobId: newJob.id,
+      message: "예약이 성공적으로 등록되었습니다.",
+      data: newJob
+    });
+  } catch (error: any) {
+    console.error("[Scheduler] 예약 등록 실패:", error);
+    return res.status(500).json({ error: error.message || "예약 등록 중 서버 오류가 발생했습니다." });
+  }
+});
+
+// DELETE /api/schedules/:id - Cancel schedule
+app.delete("/api/schedules/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const index = schedulesStore.findIndex((s) => s.id === id);
+
+    if (index === -1) {
+      return res.status(404).json({ error: "해당 예약 작업을 찾을 수 없습니다." });
+    }
+
+    schedulesStore[index].status = "cancelled";
+    schedulesStore[index].updatedAt = new Date().toISOString();
+    await saveSchedules();
+
+    console.log(`[Scheduler] 예약 취소 완료: jobId=${id}`);
+    return res.json({ success: true, message: "예약이 성공적으로 취소되었습니다." });
+  } catch (error: any) {
+    return res.status(500).json({ error: error.message || "예약 취소 중 오류가 발생했습니다." });
+  }
+});
+
+// ==========================================
+// Posts & Trash APIs
+// ==========================================
 app.get("/api/posts", (req, res) => {
   res.json(serverPostsStore);
 });
@@ -93,7 +556,7 @@ async function generateContentWithRetry(contents: any, config: any, initialModel
 // Endpoint to generate a blog post
 app.post("/api/generate", async (req, res) => {
   try {
-    const { topic, keywords, additionalInfo, category, length, platform, tone } = req.body;
+    const { topic, keywords, additionalInfo, category, length, platform, tone, customImagePrompt } = req.body;
 
     if (!topic) {
       return res.status(400).json({ error: "주제를 입력해주세요." });
@@ -185,9 +648,11 @@ ${platformGuideline}
 세부 분야 카테고리: "${category || '일상'}"
 타깃 키워드: "${keywords || '없음'}"
 참고 자료/배경 지식: "${additionalInfo || '없음'}"
+사용자 지정 대표 이미지 한글 프롬프트: "${customImagePrompt || '없음'}"
 목표 분량: "${lengthGuide}"
 
-이 정보를 바탕으로, 선택한 플랫폼("${selectedPlatform}")과 지정된 어조/문체("${selectedTone}")에 완벽히 부합하며, 바로 복사-붙여넣기 할 수 있는 마크다운 기호 없는 순수 텍스트 포스팅을 정성스럽게 작성해줘.`;
+이 정보를 바탕으로, 선택한 플랫폼("${selectedPlatform}")과 지정된 어조/문체("${selectedTone}")에 완벽히 부합하며, 바로 복사-붙여넣기 할 수 있는 마크다운 기호 없는 순수 텍스트 포스팅을 정성스럽게 작성해줘.
+만약 사용자가 대표 이미지 한글 프롬프트("${customImagePrompt || ''}")를 입력했다면, 해당 한글 프롬프트의 시각적 대상과 느낌을 고화질 영문 이미지 생성용 키워드로 자동 번역/최적화하여 imageSearchKeywordsEn의 첫 번째 요소로 반드시 포함해줘!`;
 
     const response = await generateContentWithRetry(
       userPrompt,

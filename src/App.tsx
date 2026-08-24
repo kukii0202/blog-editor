@@ -22,7 +22,8 @@ import {
   AlertTriangle,
   X,
   RotateCcw,
-  Anchor
+  Anchor,
+  Calendar
 } from "lucide-react";
 
 const PLATFORMS = [
@@ -126,6 +127,7 @@ export default function App() {
   const [topic, setTopic] = useState("");
   const [category, setCategory] = useState("일상/생활");
   const [subCategory, setSubCategory] = useState("");
+  const [customImagePrompt, setCustomImagePrompt] = useState("");
   const [keywords, setKeywords] = useState("");
   const [additionalInfo, setAdditionalInfo] = useState("");
   const [length, setLength] = useState<"short" | "medium" | "long">("medium");
@@ -250,7 +252,8 @@ export default function App() {
           tone,
           keywords,
           additionalInfo,
-          length
+          length,
+          customImagePrompt
         })
       });
 
@@ -264,11 +267,12 @@ export default function App() {
           platform,
           tone,
           keywords,
-          additionalInfo
+          additionalInfo,
+          customImagePrompt
         );
       }
       
-      const generatedImages = generateBlogImages(effectiveCategory, topic, postData.imageSearchKeywordsEn);
+      const generatedImages = generateBlogImages(effectiveCategory, topic, postData.imageSearchKeywordsEn, 'Pollinations', customImagePrompt);
 
       const newPost: GeneratedPost = {
         id: Math.random().toString(36).substr(2, 9),
@@ -282,6 +286,7 @@ export default function App() {
         metaDescription: postData.metaDescription,
         keywordsUsed: postData.keywordsUsed,
         imageSearchKeywordsEn: postData.imageSearchKeywordsEn,
+        customImagePrompt,
         timestamp: new Date().toISOString(),
         images: generatedImages
       };
@@ -307,10 +312,11 @@ export default function App() {
         platform,
         tone,
         keywords,
-        additionalInfo
+        additionalInfo,
+        customImagePrompt
       );
 
-      const fallbackImages = generateBlogImages(category, topic, fallbackPostData.imageSearchKeywordsEn);
+      const fallbackImages = generateBlogImages(category, topic, fallbackPostData.imageSearchKeywordsEn, 'Pollinations', customImagePrompt);
 
       const newPost: GeneratedPost = {
         id: Math.random().toString(36).substr(2, 9),
@@ -324,6 +330,7 @@ export default function App() {
         metaDescription: fallbackPostData.metaDescription,
         keywordsUsed: fallbackPostData.keywordsUsed,
         imageSearchKeywordsEn: fallbackPostData.imageSearchKeywordsEn,
+        customImagePrompt,
         timestamp: new Date().toISOString(),
         images: fallbackImages
       };
@@ -430,6 +437,8 @@ export default function App() {
 
   const handleCreateNew = () => {
     setTopic("");
+    setSubCategory("");
+    setCustomImagePrompt("");
     setKeywords("");
     setAdditionalInfo("");
     setActivePostId(null);
@@ -663,6 +672,29 @@ export default function App() {
                       className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all text-slate-800"
                     />
                   </div>
+
+                  {/* Custom Image Prompt Input */}
+                  <div className="p-3.5 bg-gradient-to-r from-purple-50/90 to-indigo-50/90 border border-purple-200/80 rounded-xl space-y-2 shadow-2xs">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-purple-950 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                        <span>🖼️ 대표 이미지 프롬프트 (한글 입력 가능, 선택)</span>
+                      </label>
+                      <span className="text-[10px] font-bold text-purple-700 bg-purple-100 px-2 py-0.5 rounded-md border border-purple-200/60">
+                        자동 영문 번역
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-purple-800 leading-snug">
+                      원하는 이미지의 분위기나 대상(예: 햇살 비치는 카페 내부와 커피 한 잔)을 한글로 적어주시면, 글 생성하기 클릭 시 고화질 영문 프롬프트로 자동 변환되어 블로그 글 대표 이미지로 출력됩니다.
+                    </p>
+                    <input
+                      type="text"
+                      value={customImagePrompt}
+                      onChange={(e) => setCustomImagePrompt(e.target.value)}
+                      placeholder="예: 햇살이 잘 드는 아늑한 서재 책상 위의 모던한 노트북과 인테리어 소품"
+                      className="w-full px-3.5 py-2.5 bg-white border border-purple-200 rounded-lg text-xs font-medium focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-all text-slate-800 placeholder:text-purple-300 shadow-2xs"
+                    />
+                  </div>
                 </div>
 
                 {/* 5. Target Keywords */}
@@ -805,6 +837,18 @@ export default function App() {
                             <span className="inline-block px-1.5 py-0.5 bg-white border border-slate-200 text-slate-500 text-[9px] rounded font-bold">
                               {p.category}
                             </span>
+                            {p.scheduledAt && (
+                              <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] rounded font-bold ${
+                                p.scheduleStatus === 'pending'
+                                  ? 'bg-purple-100 text-purple-800 border border-purple-200'
+                                  : p.scheduleStatus === 'published'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}>
+                                <Calendar className="w-2.5 h-2.5" />
+                                {new Date(p.scheduledAt).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} {new Date(p.scheduledAt).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false })} 예약
+                              </span>
+                            )}
                           </div>
                           <h5 className="text-xs font-bold text-slate-800 truncate leading-snug">
                             {p.title}

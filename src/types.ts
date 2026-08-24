@@ -8,9 +8,9 @@ export interface BlogImage {
   sourceUrl?: string;
   insertedParagraphIndex: number;
   englishKeyword?: string;
-  provider?: 'Pollinations' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
+  provider?: 'Pollinations' | 'HuggingFace' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
   fallbackUrl?: string;
-  fallbackProvider?: 'Pollinations' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
+  fallbackProvider?: 'Pollinations' | 'HuggingFace' | 'Unsplash' | 'Pexels' | 'Pixabay' | 'QuickChart';
 }
 
 export interface VerificationReport {
@@ -20,6 +20,16 @@ export interface VerificationReport {
   readabilityFeedback: string;
   seoFeedback: string;
   wonyoungCheerMessage: string;
+}
+
+export type ScheduleStatus = 'pending' | 'published' | 'failed' | 'cancelled';
+
+export interface PlatformScheduleResult {
+  platform: string;
+  success: boolean;
+  jobId?: string;
+  message?: string;
+  error?: string;
 }
 
 export interface GeneratedPost {
@@ -34,9 +44,16 @@ export interface GeneratedPost {
   metaDescription: string;
   keywordsUsed: string[];
   imageSearchKeywordsEn?: string[];
+  customImagePrompt?: string;
   timestamp: string;
   score?: number;
   verificationReport?: VerificationReport;
   images?: BlogImage[];
+  scheduledAt?: string;
+  scheduleStatus?: ScheduleStatus;
+  schedulerJobId?: string;
+  targetBlogType?: string;
+  targetPlatforms?: string[];
+  platformScheduleResults?: PlatformScheduleResult[];
 }
 
