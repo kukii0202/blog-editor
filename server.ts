@@ -55,15 +55,39 @@ export interface ScheduleJob {
 const SCHEDULES_FILE = path.join(process.cwd(), "schedules.json");
 let schedulesStore: ScheduleJob[] = [];
 
-// Load schedules from persistent JSON file
+// Load schedules from persistent JSON file with robust empty/invalid handling
 async function loadSchedules(): Promise<ScheduleJob[]> {
   try {
     if (fsSync.existsSync(SCHEDULES_FILE)) {
       const data = await fs.readFile(SCHEDULES_FILE, "utf-8");
-      schedulesStore = JSON.parse(data);
+      const trimmed = data.trim();
+      if (!trimmed) {
+        // Empty or whitespace-only file -> initialize with empty array safely
+        schedulesStore = [];
+        await saveSchedules();
+        return schedulesStore;
+      }
+
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        schedulesStore = parsed;
+        console.log(`[Scheduler] schedules.json 로드 성공 (${schedulesStore.length}개 작업 복구됨)`);
+      } else {
+        console.warn("[Scheduler] schedules.json 형식이 배열이 아님, 빈 목록으로 초기화합니다.");
+        schedulesStore = [];
+        await saveSchedules();
+      }
+    } else {
+      // Create empty schedules.json if not exists
+      schedulesStore = [];
+      await saveSchedules();
     }
   } catch (err: any) {
-    console.warn("[Scheduler] schedules.json 로드 실패, 메모리 스토어 사용:", err.message);
+    console.error("[Scheduler] schedules.json 파싱/로드 오류:", err.message);
+    // Keep existing memory store or initialize with empty array if invalid
+    if (!Array.isArray(schedulesStore)) {
+      schedulesStore = [];
+    }
   }
   return schedulesStore;
 }
@@ -71,9 +95,10 @@ async function loadSchedules(): Promise<ScheduleJob[]> {
 // Save schedules to persistent JSON file
 async function saveSchedules(): Promise<void> {
   try {
-    await fs.writeFile(SCHEDULES_FILE, JSON.stringify(schedulesStore, null, 2), "utf-8");
+    const jsonStr = JSON.stringify(Array.isArray(schedulesStore) ? schedulesStore : [], null, 2);
+    await fs.writeFile(SCHEDULES_FILE, jsonStr, "utf-8");
   } catch (err: any) {
-    console.warn("[Scheduler] schedules.json 저장 실패:", err.message);
+    console.error("[Scheduler] schedules.json 저장 실패:", err.message);
   }
 }
 
