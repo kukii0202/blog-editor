@@ -1,4 +1,5 @@
 import express from "express";
+import cron from "node-cron";
 import path from "path";
 import fs from "fs/promises";
 import fsSync from "fs";
@@ -832,6 +833,19 @@ const startServer = async () => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+ // 예약 자동 발행 - 1분마다 체크
+  cron.schedule('* * * * *', () => {
+    console.log('[예약 체크]', new Date().toLocaleString());
+    const now = new Date();
+    for (let i = schedulesStore.length - 1; i >= 0; i--) {
+      const item = schedulesStore[i];
+      const t = new Date(`${item.scheduledDate}T${item.scheduledTime}`);
+      if (t <= now) {
+        console.log(`[발행] ${item.title}`);
+        schedulesStore.splice(i, 1);
+      }
+    }
+  });
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
